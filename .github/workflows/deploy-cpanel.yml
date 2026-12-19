@@ -1,0 +1,39 @@
+# Deploy automático del backend: al hacer push a master, cPanel hace "Update from Remote"
+# (git pull) en el repositorio donde corre el API. No necesita copiar archivos.
+#
+# Secrets requeridos en GitHub (Settings → Secrets and variables → Actions):
+#   CPANEL_HOST   → host donde abre cPanel del servidor del API (puerto 2083)
+#   CPANEL_USER   → santi299
+#   CPANEL_TOKEN  → API Token de cPanel (cPanel → Security → Manage API Tokens)
+name: Deploy backend (cPanel)
+
+on:
+  push:
+    branches: [ master ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      REPO_ROOT: /home1/santi299/repositories/SkyNet-SIA
+    steps:
+      - name: Verificar secretos
+        env:
+          CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
+          CPANEL_USER: ${{ secrets.CPANEL_USER }}
+          CPANEL_TOKEN: ${{ secrets.CPANEL_TOKEN }}
+        run: |
+          for v in CPANEL_HOST CPANEL_USER CPANEL_TOKEN; do
+            if [ -z "${!v}" ]; then echo "::error::Falta el secreto $v (Settings > Secrets and variables > Actions > Repository secrets de ESTE repo)"; exit 1; fi
+          done
+          echo "Secretos presentes"
+
+      - name: Actualizar repositorio en cPanel (git pull)
+        run: |
+          # cPanel responde HTTP 200 aunque el git pull falle (por ejemplo, repo privado sin credenciales en el servidor
+          # o archivos modificados a mano). Por eso se lee la respuesta y se marca el deploy como fallido si status != 1.
+          RESP=$(curl -sS -H "Authorization: cpanel ${{ secrets.CPANEL_USER }}:${{ secrets.CPANEL_TOKEN }}" \
+            "https://${{ secrets.CPANEL_HOST }}:2083/execute/VersionControl/update?repository_root=${REPO_ROOT}&branch=master")
+          echo "$RESP" | jq .
+          echo "$RESP" | jq -e '.status == 1' > /dev/null || { echo "::error::cPanel NO pudo actualizar el repositorio. Revisa el mensaje de arriba (errors)."; exit 1; }
+          echo "Repositorio actualizado en cPanel"

@@ -1,0 +1,49 @@
+Estamos desarrollando SkyNet-SIA (Sistema Integral Administrativo). Entorno: XAMPP local, MariaDB, base RecursosHumanos.
+
+✅ BACKEND 100% LISTO Y FUNCIONANDO:
+- Proyecto en C:\xampp\htdocs\SkyNet-SIA
+- 87 endpoints en /api/v1/
+- Página de bienvenida en localhost/SkyNet-SIA/public/
+- 8 controladores, 10 modelos, 2 librerías, 2 filtros, 8 migraciones corridas
+- JWT con access token 15min + refresh 7 días con rotación
+- Audit log completo en cada acción
+- Archivo SkyNet-SIA.http con los 87 requests para VS Code REST Client
+- Login funcionando y verificado ✅
+
+Controladores en /app/Controllers/Api/V1/:
+AuthController, EmpleadosController, BiometricoController, IncidenciasController,
+ReportesController, CatalogosController, HospitalesController, UsuariosSistemaController
+
+Modelos en /app/Models/:
+UsuarioModel, JwtTokenModel, EmpleadoModel, IncidenciaModel, TokenQrModel,
+ReportModel, TabuladorModel, CatalogoModel, HospitalModel, UsuarioSistemaModel
+
+Librerías: JwtLibrary, AuditLibrary
+Filtros: JwtFilter (jsonExit+exit), ApiKeyFilter
+BD: MariaDB, base RecursosHumanos, migraciones aplicadas
+
+Jerarquía de roles: SuperAdmin (nivel 1) → Admin (nivel 2) → Operador (nivel 3) → Viewer (nivel 4)
+
+⏭️ SIGUIENTE: Frontend Vue 3
+- Vue 3 + Vue Router + Pinia
+- Login con JWT (access + refresh token, rotación automática)
+- Sidebar dinámico según campo "vistas" que devuelve el login
+- Primer módulo: empleados (listado + registro)
+- Backend en localhost/SkyNet-SIA/public/api/v1 con Bearer token
+
+
+
+Estamos desarrollando SkyNet-SIA (se muestra como SIAG en la UI).
+Entorno: XAMPP local, MariaDB, base RecursosHumanos.
+
+✅ BACKEND 100% LISTO:
+- Proyecto en C:\xampp\htdocs\SkyNet-SIA
+- 87 endpoints en /api/v1/ — todos funcionando
+- Login verificado ✅
+- Página de bienvenida en localhost/SkyNet-SIA/public/
+- Archivo SkyNet-SIA.http con los 87 requests para VS Code REST Client
+
+⏭️ MAÑANA: Prueba del EP más importante
+- Me pasas el endpoint que quieres probar
+- Lo revisamos, depuramos y dejamos funcionando al 100%
+- Después arrancamos el frontend Vue 3
