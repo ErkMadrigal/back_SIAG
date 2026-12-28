@@ -58,6 +58,20 @@ class ChecadasGssLibrary
         return max(0, (int)env('GSS_CLIENTE_ID', 0));
     }
 
+    /** Zonas que, además del cliente de GSS_CLIENTE_ID, también se mandan a Grupo SS (GSS_ZONAS_ENVIO="1,2,3,4" en el .env: MEXIBUS). */
+    private static function zonasEnvio(): array
+    {
+        $z = array_map('intval', preg_split('/[\s,;]+/', (string)env('GSS_ZONAS_ENVIO', ''), -1, PREG_SPLIT_NO_EMPTY));
+        return array_values(array_unique(array_filter($z, fn($x) => $x > 0)));
+    }
+
+    /** Condición SQL "el servicio de $col está en una de las zonas de GSS_ZONAS_ENVIO" ('' si no hay zonas definidas). */
+    private static function sqlZonasEnvio(string $col): string
+    {
+        $z = self::zonasEnvio();
+        return $z ? "{$col} IN (SELECT id FROM servicios WHERE id_zona IN (" . implode(',', $z) . '))' : '';
+    }
+
     /* ───────────────────────── 1) ENCOLAR ───────────────────────── */
 
     public static function encolar($db): int
@@ -72,8 +86,9 @@ class ChecadasGssLibrary
         $filtroSistema = $db->fieldExists('origen', 'asistencias') ? "AND (a.origen IS NULL OR a.origen <> 'sistema')" : '';
         $retardo = $db->fieldExists('minutos_retardo', 'asistencias') ? 'a.minutos_retardo' : '0';
         $cli = self::clienteGss();
-        $filtroCliApp = $cli ? "AND a.id_empleado IN (SELECT id FROM empleados WHERE id_cliente = {$cli})" : '';
-        $filtroCliBio = $cli ? "AND (b.id_empleado IS NULL OR e.id_cliente = {$cli})" : '';
+        $zApp = self::sqlZonasEnvio('a.id_ubicacion'); $zBio = self::sqlZonasEnvio('e.id_ubicacion_principal');
+        $filtroCliApp = $cli ? "AND (a.id_empleado IN (SELECT id FROM empleados WHERE id_cliente = {$cli})" . ($zApp ? " OR {$zApp}" : '') . ')' : '';
+        $filtroCliBio = $cli ? "AND (b.id_empleado IS NULL OR e.id_cliente = {$cli}" . ($zBio ? " OR {$zBio}" : '') . ')' : '';
         $rows = $db->query("
             SELECT a.id, a.id_empleado, a.id_ubicacion, a.fecha, a.hora, a.id_status, a.latitud, a.longitud, {$retardo} AS retardo
             FROM asistencias a
@@ -418,7 +433,8 @@ class ChecadasGssLibrary
         // Antes se recorrían las ~39 mil una por una en cada corrida (miles de UPDATE cada 5 min) y el hosting respondía 503.
         $bioFijo = (string)env('GSS_BIO_SITE_ID', '') !== '';
         $cliEnv = self::clienteGss();
-        $filtroSede = ($cliEnv ? "AND (q.id_empleado IS NULL OR e.id_cliente = {$cliEnv}) " : '') . "AND (q.estado <> 'sin_sede' OR (s.gss_site_id IS NOT NULL AND s.gss_site_id <> '')" . ($bioFijo ? " OR q.origen = 'bio'" : '') . ')';
+        $zEnv = self::sqlZonasEnvio('q.id_ubicacion');
+        $filtroSede = ($cliEnv ? "AND (q.id_empleado IS NULL OR e.id_cliente = {$cliEnv}" . ($zEnv ? " OR {$zEnv}" : '') . ') ' : '') . "AND (q.estado <> 'sin_sede' OR (s.gss_site_id IS NOT NULL AND s.gss_site_id <> '')" . ($bioFijo ? " OR q.origen = 'bio'" : '') . ')';
         while ($lotes < $maxLotes) {
             $rows = $db->query("
                 SELECT q.*, e.curp, CONCAT_WS(' ', e.nombre, e.paterno, e.materno) AS nombre_completo,
@@ -645,6 +661,181 @@ class ChecadasGssLibrary
             else { $out['errores'][] = "{$s['id']} {$s['servicio']}: se envió pero no se encontró el punto en la respuesta"; }
             usleep(220000);   // ≤ 300 por minuto
         }
+        return $out;
+    }
+
+    /* ───────────── Vinculación manual desde el panel ───────────── */
+
+    /** ¿Están definidas la URL y la llave de la API de sedes en el .env? */
+    public static function sedesConfiguradas(): bool
+    {
+        $c = self::cfg();
+        return $c['url'] !== '' && $c['key_coord'] !== '';
+    }
+
+    /** ¿La tabla servicios ya tiene las columnas gss_site_code / gss_site_nombre? (migracion_gss_sedes_nombre.sql) */
+    public static function columnasNombreSede(): bool
+    {
+        $db = \Config\Database::connect();
+        return $db->fieldExists('gss_site_code', 'servicios') && $db->fieldExists('gss_site_nombre', 'servicios');
+    }
+
+    /**
+     * Busca sedes en Grupo SS (GET /sites?q=, mínimo 3 caracteres; q acepta nombre, código o id).
+     * @return array{ok:bool,data:array,error:?string,http:int}
+     */
+    public static function buscarSedes(string $q, int $limite = 20): array
+    {
+        $c = self::cfg();
+        $q = trim($q);
+        if ($c['url'] === '' || $c['key_coord'] === '') return ['ok' => false, 'data' => [], 'error' => 'Falta GSS_API_URL o GSS_COORDENADAS_KEY en el .env', 'http' => 0];
+        if (mb_strlen($q) < 3) return ['ok' => false, 'data' => [], 'error' => 'Escribe al menos 3 caracteres', 'http' => 0];
+        $limite = max(1, min(50, $limite));
+
+        $ch = curl_init($c['url'] . '/api/external/v1/sites?limit=' . $limite . '&q=' . rawurlencode($q));
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 12, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_HTTPHEADER => ['X-Api-Key: ' . $c['key_coord']]]);
+        $resp = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); $cerr = curl_error($ch); curl_close($ch);
+
+        if ($code === 429) return ['ok' => false, 'data' => [], 'error' => 'Grupo SS pidió esperar un momento (límite de consultas). Intenta de nuevo en unos segundos.', 'http' => 429];
+        if ($code === 401 || $code === 403) return ['ok' => false, 'data' => [], 'error' => 'Grupo SS rechazó la llave (revisa GSS_COORDENADAS_KEY en el .env)', 'http' => $code];
+        if ($code !== 200) return ['ok' => false, 'data' => [], 'error' => $code === 0 ? ('No se pudo conectar con Grupo SS' . ($cerr ? ': ' . $cerr : '')) : "Grupo SS respondió HTTP {$code}", 'http' => $code];
+
+        $j = json_decode((string)$resp, true);
+        $data = [];
+        foreach (($j['data'] ?? []) as $x) {
+            if (empty($x['id'])) continue;
+            $pts = [];
+            foreach (($x['coordinates'] ?? []) as $p) {
+                if (!isset($p['latitude'], $p['longitude'])) continue;
+                $pts[] = ['id' => $p['id'] ?? null, 'name' => (string)($p['name'] ?? ''), 'latitude' => (float)$p['latitude'], 'longitude' => (float)$p['longitude'], 'source' => $p['source'] ?? null];
+            }
+            $data[] = ['id' => (string)$x['id'], 'code' => (string)($x['code'] ?? ''), 'name' => (string)($x['name'] ?? ''), 'coordinates' => $pts];
+        }
+        return ['ok' => true, 'data' => $data, 'error' => null, 'http' => 200];
+    }
+
+    /**
+     * Liga un servicio con una sede de Grupo SS (servicios.gss_site_id) y, si el servicio tiene coordenadas, las manda
+     * como punto de esa sede para guardar gss_point_id (lo necesita el webhook de checadas).
+     * El vínculo se guarda aunque falle el envío de coordenadas; el aviso va en 'coordenadas' / 'mensaje'.
+     * @return array{ok:bool,mensaje:string,coordenadas:string,gss_point_id:?string}
+     */
+    public static function vincularServicio(int $idServicio, string $siteId, string $siteCode = '', string $siteNombre = '', bool $mandarCoordenadas = true): array
+    {
+        $db = \Config\Database::connect();
+        $out = ['ok' => false, 'mensaje' => '', 'coordenadas' => 'omitidas', 'gss_point_id' => null];
+        $siteId = trim($siteId);
+        if ($idServicio <= 0 || $siteId === '' || strlen($siteId) > 80) { $out['mensaje'] = 'Servicio o sede inválidos'; return $out; }
+
+        $s = $db->query('SELECT id, servicio, latitud, longitud, gss_site_id, gss_point_id FROM servicios WHERE id = ? LIMIT 1', [$idServicio])->getRowArray();
+        if (!$s) { $out['mensaje'] = 'El servicio no existe'; return $out; }
+
+        // Ya estaba ligado a esa misma sede y con su punto: nada que hacer
+        if ((string)$s['gss_site_id'] === $siteId && (string)$s['gss_point_id'] !== '') {
+            return ['ok' => true, 'mensaje' => 'Ya estaba vinculado a esa sede', 'coordenadas' => 'ya_enviadas', 'gss_point_id' => (string)$s['gss_point_id']];
+        }
+
+        $set = ['gss_site_id' => $siteId];
+        if ((string)$s['gss_site_id'] !== $siteId) $set['gss_point_id'] = null;   // sede distinta: el punto anterior ya no aplica
+        if (self::columnasNombreSede()) {
+            $set['gss_site_code']   = $siteCode !== ''   ? mb_substr($siteCode, 0, 80)    : null;
+            $set['gss_site_nombre'] = $siteNombre !== '' ? mb_substr($siteNombre, 0, 255) : null;
+        }
+        $db->table('servicios')->where('id', $idServicio)->update($set);
+        $out['ok'] = true; $out['mensaje'] = 'Vinculado';
+
+        if (!$mandarCoordenadas) return $out;
+        $c = self::cfg();
+        if ($c['url'] === '' || $c['key_coord'] === '') { $out['coordenadas'] = 'sin_configurar'; $out['mensaje'] .= ' (falta GSS_COORDENADAS_KEY para mandar coordenadas)'; return $out; }
+        if (!is_numeric($s['latitud']) || !is_numeric($s['longitud']) || abs((float)$s['latitud']) > 90 || abs((float)$s['longitud']) > 180) {
+            $out['coordenadas'] = 'sin_coordenadas'; $out['mensaje'] .= ': el servicio no tiene coordenadas, no se mandó ningún punto'; return $out;
+        }
+        $lat = round((float)$s['latitud'], 6); $lng = round((float)$s['longitud'], 6);
+
+        // Si la sede ya tiene un punto en ese lugar (≤ 150 m) se usa ese: así no se duplican las estaciones/puntos en Grupo SS
+        $busq = self::buscarSedes($siteId, 5);
+        if ($busq['ok']) {
+            foreach ($busq['data'] as $x) {
+                if ($x['id'] !== $siteId) continue;
+                $mejor = null; $pp = null;
+                foreach ($x['coordinates'] as $p) {
+                    $d = self::km($lat, $lng, $p['latitude'], $p['longitude']);
+                    if ($mejor === null || $d < $mejor) { $mejor = $d; $pp = $p; }
+                }
+                if ($pp && !empty($pp['id']) && $mejor <= 0.15) {
+                    $db->query('UPDATE servicios SET gss_point_id = ? WHERE id = ?', [$pp['id'], $idServicio]);
+                    return ['ok' => true, 'mensaje' => 'Vinculado al punto existente «' . ($pp['name'] ?: 'sin nombre') . '» (a ' . round($mejor * 1000) . ' m)',
+                            'coordenadas' => 'punto_existente', 'gss_point_id' => (string)$pp['id']];
+                }
+                break;
+            }
+            usleep(220000);
+        }
+
+        $ch = curl_init($c['url'] . '/api/external/v1/sites/' . rawurlencode($siteId) . '/coordinates');
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => 'PUT', CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 12, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-Api-Key: ' . $c['key_coord']],
+            CURLOPT_POSTFIELDS => json_encode(['points' => [['name' => mb_substr((string)$s['servicio'], 0, 255), 'latitude' => $lat, 'longitude' => $lng]]], JSON_UNESCAPED_UNICODE),
+        ]);
+        $resp = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        $j = json_decode((string)$resp, true);
+        if ($code !== 200 || !is_array($j)) {
+            $out['coordenadas'] = 'error';
+            $out['mensaje'] .= ': no se pudieron mandar las coordenadas (' . ($code === 429 ? 'límite de consultas, reintenta en 1 minuto' : "HTTP {$code} " . ($j['message'] ?? '')) . ')';
+            return $out;
+        }
+        $pid = null;
+        foreach (($j['data']['coordinates'] ?? []) as $p) {
+            if (abs($p['latitude'] - $lat) < 0.0000011 && abs($p['longitude'] - $lng) < 0.0000011) { $pid = $p['id']; break; }
+        }
+        if ($pid) {
+            $db->query('UPDATE servicios SET gss_point_id = ? WHERE id = ?', [$pid, $idServicio]);
+            $out['coordenadas'] = 'enviadas'; $out['gss_point_id'] = (string)$pid; $out['mensaje'] = 'Vinculado y coordenadas enviadas';
+        } else {
+            $out['coordenadas'] = 'sin_punto'; $out['mensaje'] .= ': se enviaron las coordenadas pero no se encontró el punto en la respuesta';
+        }
+        return $out;
+    }
+
+    /** Quita el vínculo local de un servicio con su sede (no borra nada en Grupo SS). */
+    public static function desvincularServicio(int $idServicio): bool
+    {
+        $db = \Config\Database::connect();
+        $set = ['gss_site_id' => null, 'gss_point_id' => null];
+        if (self::columnasNombreSede()) { $set['gss_site_code'] = null; $set['gss_site_nombre'] = null; }
+        $db->table('servicios')->where('id', $idServicio)->update($set);
+        return $db->affectedRows() >= 0;
+    }
+
+    /**
+     * Completa código y nombre de la sede en los servicios ya ligados (por el proceso automático) que no los tienen.
+     * @return array{revisados:int,completados:int,pendientes:int,error:?string}
+     */
+    public static function completarNombresSedes(int $limite = 20): array
+    {
+        $db = \Config\Database::connect();
+        $out = ['revisados' => 0, 'completados' => 0, 'pendientes' => 0, 'error' => null];
+        if (!self::columnasNombreSede()) { $out['error'] = 'Falta correr migracion_gss_sedes_nombre.sql'; return $out; }
+        $rows = $db->query("SELECT id, gss_site_id FROM servicios WHERE gss_site_id IS NOT NULL AND gss_site_id <> '' AND (gss_site_code IS NULL OR gss_site_code = '') ORDER BY id LIMIT " . max(1, min(40, $limite)))->getResultArray();
+        $cache = [];
+        foreach ($rows as $r) {
+            $out['revisados']++;
+            $sid = (string)$r['gss_site_id'];
+            if (!array_key_exists($sid, $cache)) {
+                $b = self::buscarSedes($sid, 5);
+                if (!$b['ok']) { $out['error'] = $b['error']; break; }
+                $cache[$sid] = null;
+                foreach ($b['data'] as $x) if ($x['id'] === $sid) { $cache[$sid] = $x; break; }
+                usleep(220000);   // ≤ 300 por minuto
+            }
+            if ($cache[$sid]) {
+                $db->query('UPDATE servicios SET gss_site_code = ?, gss_site_nombre = ? WHERE id = ?', [mb_substr($cache[$sid]['code'], 0, 80), mb_substr($cache[$sid]['name'], 0, 255), $r['id']]);
+                $out['completados']++;
+            }
+        }
+        $out['pendientes'] = (int)($db->query("SELECT COUNT(*) c FROM servicios WHERE gss_site_id IS NOT NULL AND gss_site_id <> '' AND (gss_site_code IS NULL OR gss_site_code = '')")->getRow()->c ?? 0);
         return $out;
     }
 

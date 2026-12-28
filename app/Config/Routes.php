@@ -245,6 +245,16 @@ $routes->group('api', function ($routes) {
             $routes->get('asistencia',     'Api\V1\BiometricosController::asistencia');
             $routes->get('empleado/(:num)', 'Api\V1\BiometricosController::deEmpleado/$1');
         });
+        // Vincular servicios de SIAG con las sedes (EP) de Grupo SS: buscador + arrastrar y soltar en el panel
+        $routes->group('gss-sedes', ['filter' => 'jwt:admin'], function ($routes) {
+            $routes->get('estado',        'Api\V1\GssSedesController::estado');
+            $routes->get('zonas',         'Api\V1\GssSedesController::zonas');
+            $routes->get('servicios',     'Api\V1\GssSedesController::servicios');
+            $routes->get('sedes',         'Api\V1\GssSedesController::sedes');
+            $routes->post('vincular',     'Api\V1\GssSedesController::vincular');
+            $routes->post('desvincular',  'Api\V1\GssSedesController::desvincular');
+            $routes->post('completar',    'Api\V1\GssSedesController::completar');
+        });
         // Panel: qué entra y sale por los webhooks (altas de Grupo SS y checadas enviadas)
         $routes->group('webhooks-panel', ['filter' => 'jwt:admin'], function ($routes) {
             $routes->get('empleados', 'Api\V1\WebhookEmpleadosAdminController::empleados');
