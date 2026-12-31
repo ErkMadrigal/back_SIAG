@@ -30,6 +30,7 @@ class AppVersionController extends ResourceController
     {
         $ds = DIRECTORY_SEPARATOR;
         return array_values(array_unique(array_filter([
+            rtrim(WRITEPATH, '/\\') . $ds . 'app_publicada' . $ds,   // publicada desde el panel (fuera de git)
             rtrim(FCPATH, '/\\') . $ds . 'app' . $ds,
             rtrim(ROOTPATH, '/\\') . $ds . 'public' . $ds . 'app' . $ds,
             rtrim(ROOTPATH, '/\\') . $ds . 'app_publica' . $ds,
@@ -49,7 +50,7 @@ class AppVersionController extends ResourceController
     public static function leerJson(): ?array
     {
         $ds = DIRECTORY_SEPARATOR;
-        foreach ([rtrim(FCPATH, '/\\') . $ds . 'app' . $ds, rtrim(ROOTPATH, '/\\') . $ds . 'public' . $ds . 'app' . $ds] as $d) {
+        foreach ([rtrim(WRITEPATH, '/\\') . $ds . 'app_publicada' . $ds, rtrim(FCPATH, '/\\') . $ds . 'app' . $ds, rtrim(ROOTPATH, '/\\') . $ds . 'public' . $ds . 'app' . $ds] as $d) {
             if (is_file($d . 'version.json')) {
                 $j = json_decode(preg_replace('/^\xEF\xBB\xBF/', '', (string)file_get_contents($d . 'version.json')), true);
                 if (is_array($j)) return $j;

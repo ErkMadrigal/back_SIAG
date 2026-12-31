@@ -82,6 +82,23 @@ class MantenimientoController extends ResourceController
         }
     }
 
+    /** GET /api/v1/mantenimiento/purgar-auditoria?key=XXXX — borra foto/video de auditoría con más de AUDITORIA_DIAS (180); conserva el renglón. */
+    public function purgarAuditoria()
+    {
+        if ($this->sinCronKey()) {
+            return $this->respond(['status' => 'error', 'message' => 'No autorizado'], 403);
+        }
+        try {
+            $n = \App\Libraries\AuditoriaLibrary::purgar();
+            \App\Libraries\CronEstadoLibrary::registrar('purgar_auditoria', true, "Limpió archivos de {$n} registro(s)");
+            return $this->respond(['status' => 'ok', 'limpiados' => $n]);
+        } catch (\Throwable $e) {
+            log_message('error', 'Cron purgar-auditoria: ' . $e->getMessage());
+            \App\Libraries\CronEstadoLibrary::registrar('purgar_auditoria', false, $e->getMessage());
+            return $this->respond(['status' => 'error', 'message' => 'Error al purgar'], 500);
+        }
+    }
+
     private function sinCronKey(): bool
     {
         $esperada = (string) env('CRON_KEY', '');

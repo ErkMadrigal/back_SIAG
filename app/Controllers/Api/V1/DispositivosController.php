@@ -111,6 +111,7 @@ class DispositivosController extends ResourceController
             'config'            => [
                 'reenrolamiento' => RostroAutoController::activo() || RostroAutoController::multiActivo(),
                 'evidencia'      => filter_var(env('EVIDENCIA_ACTIVA', false), FILTER_VALIDATE_BOOLEAN),
+                'auditoria'      => filter_var(env('AUDITORIA_ACTIVA', true), FILTER_VALIDATE_BOOLEAN),   // foto sellada + clip de cada intento
             ],
         ]);
     }

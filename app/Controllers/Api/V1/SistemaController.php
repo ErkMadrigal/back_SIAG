@@ -21,6 +21,8 @@ class SistemaController extends ResourceController
          'minutos' => '0,30', 'horas' => '*', 'texto' => 'Cada 30 minutos (minutos 0 y 30)', 'cada_seg' => 1800],
         ['clave' => 'purgar_evidencias', 'nombre' => 'Limpieza de evidencias',        'detalle' => 'Borra las fotos de evidencia que ya cumplieron su retención',
          'minutos' => '15', 'horas' => '3', 'texto' => 'Todos los días a las 3:15', 'cada_seg' => 86400],
+        ['clave' => 'purgar_auditoria',  'nombre' => 'Limpieza de auditoría de registros', 'detalle' => 'Borra las fotos y videos de auditoría con más de 6 meses (el renglón con los datos se conserva)',
+         'minutos' => '30', 'horas' => '3', 'texto' => 'Todos los días a las 3:30', 'cada_seg' => 86400],
         ['clave' => 'enviar_checadas',   'nombre' => 'Envío de checadas a Grupo SS',  'detalle' => 'Manda las entradas y salidas (app y biométrico) al webhook de checadas; reintenta ante 429/503',
          'minutos' => '0,5,10,15,20,25,30,35,40,45,50,55', 'horas' => '*', 'texto' => 'Cada 5 minutos', 'cada_seg' => 300],
         ['clave' => 'enviar_checadas_diario', 'nombre' => 'Envío diario de checadas del biométrico', 'detalle' => 'Manda a Grupo SS la entrada (primera marcación) y la salida (última) de cada sesión de trabajo cerrada. Solo con GSS_BIO_MODO=diario',
@@ -32,6 +34,7 @@ class SistemaController extends ResourceController
         'biometricos_sync'       => ['App\Controllers\Api\V1\BiometricosGatewayController', 'sincronizar'],
         'cerrar_entradas'        => ['App\Controllers\Api\V1\MantenimientoController', 'cerrarEntradas'],
         'purgar_evidencias'      => ['App\Controllers\Api\V1\MantenimientoController', 'purgarEvidencias'],
+        'purgar_auditoria'       => ['App\Controllers\Api\V1\MantenimientoController', 'purgarAuditoria'],
         'enviar_checadas'        => ['App\Controllers\Api\V1\MantenimientoController', 'enviarChecadas'],
         'enviar_checadas_diario' => ['App\Controllers\Api\V1\MantenimientoController', 'enviarChecadasDiario'],
     ];
@@ -147,7 +150,8 @@ class SistemaController extends ResourceController
     /** Versión publicada de la app y si el APK realmente está descargable. */
     private function version(): array
     {
-        $f = FCPATH . 'app/version.json';
+        $f = WRITEPATH . 'app_publicada/version.json';   // publicada desde el panel
+        if (!is_file($f)) $f = FCPATH . 'app/version.json';
         if (!is_file($f)) return ['publicada' => false];
         $j = json_decode(preg_replace('/^\xEF\xBB\xBF/', '', (string) file_get_contents($f)), true);
         if (!is_array($j)) return ['publicada' => false, 'error' => 'version.json con formato inválido'];
@@ -161,9 +165,9 @@ class SistemaController extends ResourceController
             'notas'          => (string) ($j['notas'] ?? ''),
             'obligatoria'    => (bool) ($j['obligatoria'] ?? false),
             'tamano'         => (int) ($j['tamano'] ?? 0),
-            'apk_url'        => $url,
+            'apk_url'        => $url !== '' ? $url : site_url('api/v1/app/descargar'),
             'actualizado_en' => (new \DateTime('@' . filemtime($f)))->setTimezone($mx)->format('Y-m-d H:i:s'),
-            'apk_disponible' => $url !== '' ? $this->apkDisponible($url) : null,
+            'apk_disponible' => $url !== '' ? $this->apkDisponible($url) : (is_file(dirname($f) . DIRECTORY_SEPARATOR . 'kiosko_SIAG.apk') ? true : null),
         ];
     }
 

@@ -49,6 +49,8 @@ class ChecadasGssLibrary
         try { if (!self::modoDiario()) $asip = self::consolidarAsipona($db); }
         catch (\Throwable $e) { log_message('error', 'GSS consolidar ASIPONA: ' . $e->getMessage()); }
         $env    = self::enviar($db);
+        try { $env['fotos_completadas'] = self::completarFotos($db); }
+        catch (\Throwable $e) { log_message('error', 'GSS completar fotos: ' . $e->getMessage()); }
         return ['ok' => $env['ok'], 'encoladas' => $nuevas, 'asipona_entradas' => $asip['entradas'], 'asipona_salidas' => $asip['salidas']] + $env;
     }
 
@@ -493,6 +495,16 @@ class ChecadasGssLibrary
                 ];
                 if (!empty($r['gss_point_id'])) $it['pointId'] = $r['gss_point_id'];
                 if ($r['tipo'] === 'ENTRADA') $it['lateMinutes'] = max(0, (int)$r['late_min']);
+                // v1.15: id de asistencia en nuestro sistema (entero > 0) y dirección de la foto (https, ≤ 500). Opcionales.
+                if ((int)($r['id_origen'] ?? 0) > 0) $it['attendanceId'] = (int)$r['id_origen'];
+                $r['_foto'] = false;
+                if ($r['origen'] === 'app' && !empty($r['id_empleado'])) {
+                    $aid = AuditoriaLibrary::fotoDeChecada((int)$r['id_empleado'], $r['fecha'], substr($r['hora'], 0, 8));
+                    if ($aid) {
+                        $u = AuditoriaLibrary::urlFoto($aid);
+                        if (str_starts_with($u, 'https://') && strlen($u) <= 500) { $it['photoUrl'] = $u; $r['_foto'] = true; }
+                    }
+                }
                 $lote[] = $it; $items[] = $r;
             }
             if (!$lote) { if (++$vacios >= 5) break; continue; }   // todo el bloque quedó sin sede/ubicación (ya salió de la cola de este ciclo): siguiente bloque (máx. 5 para no recorrer miles de filas)
@@ -510,6 +522,7 @@ class ChecadasGssLibrary
                         $rechazadas++;
                     } else {
                         $db->query("UPDATE checadas_gss_cola SET estado='enviada', enviada_at=NOW(), ultimo_error=NULL, intentos=intentos+1 WHERE id=?", [$r['id']]);
+                        if (!empty($r['_foto'])) self::marcarFoto($db, (int)$r['id']);
                         $enviadas++;
                     }
                 }
@@ -538,6 +551,60 @@ class ChecadasGssLibrary
             'sin_sede' => $sinSede, 'lotes' => $lotes, 'error' => $error,
             'pendientes' => (int)($db->query("SELECT COUNT(*) c FROM checadas_gss_cola WHERE estado IN ('pendiente','reintento','sin_sede')")->getRow()->c ?? 0),
         ];
+    }
+
+    /** Anota que a esta checada ya se le mandó su photoUrl (columna foto_enviada; si aún no existe la migración, no pasa nada). */
+    private static function marcarFoto($db, int $id): void
+    {
+        try { $db->query('UPDATE checadas_gss_cola SET foto_enviada = 1 WHERE id = ?', [$id]); } catch (\Throwable $e) { /* sin columna */ }
+    }
+
+    /**
+     * v1.15: si la foto quedó lista DESPUÉS de mandar la checada, se reenvía la misma checada con photoUrl
+     * (GSS la cuenta como duplicada y completa el dato). Solo checadas de la app de los últimos 3 días, ya enviadas.
+     * @return int cuántas fotos se completaron
+     */
+    private static function completarFotos($db): int
+    {
+        $c = self::cfg();
+        $rows = $db->query("
+            SELECT q.*, e.curp, CONCAT_WS(' ', e.nombre, e.paterno, e.materno) AS nombre_completo,
+                   s.servicio, s.gss_site_id, s.gss_point_id, s.latitud AS s_lat, s.longitud AS s_lng
+            FROM checadas_gss_cola q
+            JOIN empleados e ON e.id = q.id_empleado
+            LEFT JOIN servicios s ON s.id = q.id_ubicacion
+            WHERE q.estado = 'enviada' AND q.origen = 'app' AND q.foto_enviada = 0
+              AND q.enviada_at >= DATE_SUB(NOW(), INTERVAL 3 DAY)
+            ORDER BY q.id DESC LIMIT 200")->getResultArray();   // falla (sin la columna) → lo atrapa correr()
+        $lote = []; $items = [];
+        foreach ($rows as $r) {
+            $aid = AuditoriaLibrary::fotoDeChecada((int)$r['id_empleado'], $r['fecha'], substr($r['hora'], 0, 8));
+            if (!$aid) continue;
+            $u = AuditoriaLibrary::urlFoto($aid);
+            $lat = is_numeric($r['latitud']) ? (float)$r['latitud'] : (is_numeric($r['s_lat']) ? (float)$r['s_lat'] : null);
+            $lng = is_numeric($r['longitud']) ? (float)$r['longitud'] : (is_numeric($r['s_lng']) ? (float)$r['s_lng'] : null);
+            if ($lat === null || $lng === null || empty($r['gss_site_id']) || !str_starts_with($u, 'https://') || strlen($u) > 500) continue;
+            $it = [
+                'id' => str_pad((string)$r['id_empleado'], 6, '0', STR_PAD_LEFT),
+                'curp' => strtoupper((string)$r['curp']), 'employeeName' => trim((string)$r['nombre_completo']),
+                'date' => $r['fecha'], 'time' => substr($r['hora'], 0, 8), 'timeZone' => self::TZ, 'type' => $r['tipo'],
+                'siteId' => $r['gss_site_id'], 'siteName' => (string)$r['servicio'],
+                'approximateLocation' => ['latitude' => round($lat, 6), 'longitude' => round($lng, 6)],
+                'photoUrl' => $u,
+            ];
+            if (!empty($r['gss_point_id'])) $it['pointId'] = $r['gss_point_id'];
+            if ($r['tipo'] === 'ENTRADA') $it['lateMinutes'] = max(0, (int)$r['late_min']);
+            if ((int)($r['id_origen'] ?? 0) > 0) $it['attendanceId'] = (int)$r['id_origen'];
+            $lote[] = $it; $items[] = $r;
+        }
+        if (!$lote) return 0;
+        [$code, $body] = self::post($c['url'] . '/api/external/v1/webhooks/check-ins', $c['key'], ['checkIns' => $lote], 20);
+        if ($code !== 200 || !is_array($body) || !($body['success'] ?? false)) return 0;
+        $rej = [];
+        foreach (($body['data']['rejected'] ?? []) as $x) $rej[(int)($x['index'] ?? -1)] = true;
+        $n = 0;
+        foreach ($items as $i => $r) { if (!isset($rej[$i])) { self::marcarFoto($db, (int)$r['id']); $n++; } }
+        return $n;
     }
 
     /** @return array{0:int,1:?array,2:?int,3:string} [http, json, retry-after segundos, error de curl] */

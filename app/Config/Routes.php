@@ -178,6 +178,7 @@ $routes->group('api', function ($routes) {
             $routes->post('buscar',   'Api\V1\BiometricoController::buscar');
             $routes->post('buscar-login', 'Api\V1\BiometricoController::buscarLogin'); 
             $routes->post('registro', 'Api\V1\BiometricoController::registro');
+            $routes->post('auditoria', 'Api\V1\AuditoriaController::registrar');   // foto sellada + clip de cada intento (acierto o fallo)
             $routes->get('estado/(:num)', 'Api\V1\BiometricoController::estado/$1');
             $routes->get('semana/(:num)', 'Api\V1\BiometricoController::semana/$1');
             $routes->get('permisos-app/(:num)', 'Api\V1\AppPermisosController::publico/$1');
@@ -199,6 +200,7 @@ $routes->group('api', function ($routes) {
         $routes->get('mantenimiento/exportar-hikvision', 'Api\V1\ExportHikvisionController::exportar');
         $routes->get('mantenimiento/cerrar-entradas', 'Api\V1\MantenimientoController::cerrarEntradas');
         $routes->get('mantenimiento/purgar-evidencias', 'Api\V1\MantenimientoController::purgarEvidencias');
+        $routes->get('mantenimiento/purgar-auditoria', 'Api\V1\MantenimientoController::purgarAuditoria');
         $routes->get('mantenimiento/corregir-cierres', 'Api\V1\MantenimientoController::corregirCierres');
         $routes->get('mantenimiento/enviar-checadas', 'Api\V1\MantenimientoController::enviarChecadas');
         $routes->get('mantenimiento/enviar-checadas-diario', 'Api\V1\MantenimientoController::enviarChecadasDiario');
@@ -246,6 +248,23 @@ $routes->group('api', function ($routes) {
             $routes->get('empleado/(:num)', 'Api\V1\BiometricosController::deEmpleado/$1');
         });
         // Vincular servicios de SIAG con las sedes (EP) de Grupo SS: buscador + arrastrar y soltar en el panel
+        // Foto de auditoría para Grupo SS (photoUrl): enlace firmado, sin sesión
+        $routes->get('auditoria/p/(:segment)', 'Api\V1\AuditoriaController::fotoPublica/$1');
+
+        // Publicar una versión nueva de la app desde el panel (APK por trozos + version.json)
+        $routes->group('app-publicar', ['filter' => 'jwt:admin'], function ($routes) {
+            $routes->post('trozo',     'Api\V1\AppPublicarController::trozo');
+            $routes->post('finalizar', 'Api\V1\AppPublicarController::finalizar');
+        });
+
+        // Auditoría de registros (foto sellada + clip): consulta por id del registro, por empleado y por rango de fechas
+        $routes->group('auditoria', ['filter' => 'jwt:admin'], function ($routes) {
+            $routes->get('registros',                'Api\V1\AuditoriaController::listar');
+            $routes->get('registros/(:num)',         'Api\V1\AuditoriaController::ver/$1');
+            $routes->get('registros/(:num)/foto',    'Api\V1\AuditoriaController::foto/$1');
+            $routes->get('registros/(:num)/video',   'Api\V1\AuditoriaController::video/$1');
+        });
+
         $routes->group('gss-sedes', ['filter' => 'jwt:admin'], function ($routes) {
             $routes->get('estado',        'Api\V1\GssSedesController::estado');
             $routes->get('zonas',         'Api\V1\GssSedesController::zonas');
