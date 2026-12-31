@@ -250,6 +250,7 @@ $routes->group('api', function ($routes) {
         // Vincular servicios de SIAG con las sedes (EP) de Grupo SS: buscador + arrastrar y soltar en el panel
         // Foto de auditoría para Grupo SS (photoUrl): enlace firmado, sin sesión
         $routes->get('auditoria/p/(:segment)', 'Api\V1\AuditoriaController::fotoPublica/$1');
+        $routes->get('auditoria/v/(:segment)', 'Api\V1\AuditoriaController::videoPublico/$1');
 
         // Publicar una versión nueva de la app desde el panel (APK por trozos + version.json)
         $routes->group('app-publicar', ['filter' => 'jwt:admin'], function ($routes) {

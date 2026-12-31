@@ -56,6 +56,8 @@ class AuditoriaController extends ResourceController
         $r['tiene_foto']  = !empty($r['foto_ruta']);
         $r['tiene_video'] = !empty($r['video_ruta']);
         $r['archivos_vencidos'] = !empty($r['archivos_borrados_at']);
+        $r['foto_url']  = ($r['tiene_foto']  && !$r['archivos_vencidos']) ? AuditoriaLibrary::urlFoto((int)$r['id'])  : null;   // enlace firmado, se abre sin llave
+        $r['video_url'] = ($r['tiene_video'] && !$r['archivos_vencidos']) ? AuditoriaLibrary::urlVideo((int)$r['id']) : null;
         unset($r['foto_ruta'], $r['video_ruta']);
         return $r;
     }
@@ -129,4 +131,12 @@ class AuditoriaController extends ResourceController
         return $this->servir($id, 'foto');
     }
     public function video($id = null) { return $this->servir((int)$id, 'video'); }
+
+    /** GET auditoria/v/{id}.{firma} — enlace firmado del clip (sin sesión). */
+    public function videoPublico($token = null)
+    {
+        $id = AuditoriaLibrary::idDeToken((string)$token, 'video');
+        if ($id === null) return $this->respond(['status' => 'error', 'message' => 'No encontrado'], 404);
+        return $this->servir($id, 'video');
+    }
 }

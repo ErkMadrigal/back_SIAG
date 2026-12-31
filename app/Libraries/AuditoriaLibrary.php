@@ -126,10 +126,10 @@ class AuditoriaLibrary
 
     /* ───────── Enlace de la foto para Grupo SS (photoUrl del webhook v1.15) ───────── */
 
-    private static function firma(int $id): string
+    private static function firma(int $id, string $que = 'foto'): string
     {
         $k = (string)(env('AUDITORIA_FIRMA', '') ?: env('CRON_KEY', '') ?: 'siag');
-        return substr(hash_hmac('sha256', 'foto|' . $id, $k), 0, 24);
+        return substr(hash_hmac('sha256', $que . '|' . $id, $k), 0, 24);
     }
 
     /** https://…/api/v1/auditoria/p/{id}.{firma}: enlace sin sesión, imposible de adivinar. Sin usuario, contraseña ni llaves de API. */
@@ -138,11 +138,17 @@ class AuditoriaLibrary
         return UrlLibrary::api('auditoria/p/' . $id . '.' . self::firma($id));
     }
 
+    /** https://…/api/v1/auditoria/v/{id}.{firma}: igual, para el clip de video. */
+    public static function urlVideo(int $id): string
+    {
+        return UrlLibrary::api('auditoria/v/' . $id . '.' . self::firma($id, 'video'));
+    }
+
     /** Valida el token {id}.{firma} y devuelve el id, o null. */
-    public static function idDeToken(string $token): ?int
+    public static function idDeToken(string $token, string $que = 'foto'): ?int
     {
         if (!preg_match('/^(\d{1,12})\.([a-f0-9]{24})$/', $token, $m)) return null;
-        return hash_equals(self::firma((int)$m[1]), $m[2]) ? (int)$m[1] : null;
+        return hash_equals(self::firma((int)$m[1], $que), $m[2]) ? (int)$m[1] : null;
     }
 
     /** id de auditoría con foto para la checada de ese empleado (resultado ok, ±15 min de la hora), o null. */
