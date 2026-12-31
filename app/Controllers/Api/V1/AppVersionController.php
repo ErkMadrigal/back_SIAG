@@ -129,7 +129,7 @@ class AppVersionController extends ResourceController
                 'notas'       => (string) ($json['notas'] ?? ''),
                 'obligatoria' => (bool) ($json['obligatoria'] ?? false),
                 'tamano'      => (int) ($json['tamano'] ?? (is_file($apk) ? filesize($apk) : 0)),
-                'apk_url'     => $urlExterna !== '' ? $urlExterna : site_url('api/v1/app/descargar'),
+                'apk_url'     => $urlExterna !== '' ? $urlExterna : \App\Libraries\UrlLibrary::api('app/descargar'),
             ],
         ]);
     }

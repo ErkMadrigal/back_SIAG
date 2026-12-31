@@ -135,7 +135,7 @@ class AuditoriaLibrary
     /** https://…/api/v1/auditoria/p/{id}.{firma}: enlace sin sesión, imposible de adivinar. Sin usuario, contraseña ni llaves de API. */
     public static function urlFoto(int $id): string
     {
-        return rtrim(base_url('api/v1/auditoria/p'), '/') . '/' . $id . '.' . self::firma($id);
+        return UrlLibrary::api('auditoria/p/' . $id . '.' . self::firma($id));
     }
 
     /** Valida el token {id}.{firma} y devuelve el id, o null. */

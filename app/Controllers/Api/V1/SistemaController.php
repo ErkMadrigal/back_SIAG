@@ -165,7 +165,7 @@ class SistemaController extends ResourceController
             'notas'          => (string) ($j['notas'] ?? ''),
             'obligatoria'    => (bool) ($j['obligatoria'] ?? false),
             'tamano'         => (int) ($j['tamano'] ?? 0),
-            'apk_url'        => $url !== '' ? $url : site_url('api/v1/app/descargar'),
+            'apk_url'        => $url !== '' ? $url : \App\Libraries\UrlLibrary::api('app/descargar'),
             'actualizado_en' => (new \DateTime('@' . filemtime($f)))->setTimezone($mx)->format('Y-m-d H:i:s'),
             'apk_disponible' => $url !== '' ? $this->apkDisponible($url) : (is_file(dirname($f) . DIRECTORY_SEPARATOR . 'kiosko_SIAG.apk') ? true : null),
         ];

@@ -154,6 +154,6 @@ class AppPublicarController extends ResourceController
 
         try { AuditLibrary::log((int)($u->id ?? 0), 'APP_PUBLICADA', 'app', $name, "versionCode {$code}, " . round($nuevo['tamano'] / 1048576, 1) . ' MB'); } catch (\Throwable $e) { /* sin bitácora */ }
 
-        return $this->respond(['status' => 'ok', 'data' => $nuevo + ['url_descarga' => site_url('api/v1/app/descargar')]]);
+        return $this->respond(['status' => 'ok', 'data' => $nuevo + ['url_descarga' => \App\Libraries\UrlLibrary::api('app/descargar')]]);
     }
 }
