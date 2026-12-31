@@ -65,9 +65,15 @@ class AppPublicarController extends ResourceController
         $tam   = (int)$this->request->getPost('tam');
         $total = (int)$this->request->getPost('total_bytes');
         $f     = $this->request->getFile('trozo');
-        if (!$id || $tam < 65536 || $tam > 4 * 1024 * 1024 || $total <= 0 || $total > self::MAX_BYTES || $index < 0 || !$f || !$f->isValid()) {
-            return $this->err('Datos del trozo inválidos');
+        if (!$id) return $this->err('Datos del trozo inválidos: upload_id');
+        if ($tam < 65536 || $tam > 4 * 1024 * 1024) return $this->err("Datos del trozo inválidos: tamaño de trozo ({$tam})");
+        if ($total <= 0 || $total > self::MAX_BYTES) return $this->err("Datos del trozo inválidos: tamaño total ({$total}); máximo " . (self::MAX_BYTES / 1048576) . ' MB');
+        if ($index < 0) return $this->err('Datos del trozo inválidos: índice');
+        if (!$f) {
+            return $this->err('No llegó el trozo al servidor. Casi siempre es el límite de PHP (post_max_size / upload_max_filesize = '
+                . ini_get('post_max_size') . ' / ' . ini_get('upload_max_filesize') . ')', 413);
         }
+        if (!$f->isValid()) return $this->err('El servidor rechazó el trozo: ' . $f->getErrorString() . ' (upload_max_filesize = ' . ini_get('upload_max_filesize') . ')', 413);
         if ($index * $tam >= $total) return $this->err('Trozo fuera de rango');
         $this->limpiarViejos();
 
