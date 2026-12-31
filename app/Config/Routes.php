@@ -265,6 +265,14 @@ $routes->group('api', function ($routes) {
             $routes->get('registros/(:num)/video',   'Api\V1\AuditoriaController::video/$1');
         });
 
+        // Mismos EP de consulta pero con X-API-KEY (CONSULTA_API_KEY), sin login: para auditar desde .http / otros sistemas
+        $routes->group('auditoria/consulta', ['filter' => 'consultaKey'], function ($routes) {
+            $routes->get('registros',                'Api\V1\AuditoriaController::listar');
+            $routes->get('registros/(:num)',         'Api\V1\AuditoriaController::ver/$1');
+            $routes->get('registros/(:num)/foto',    'Api\V1\AuditoriaController::foto/$1');
+            $routes->get('registros/(:num)/video',   'Api\V1\AuditoriaController::video/$1');
+        });
+
         $routes->group('gss-sedes', ['filter' => 'jwt:admin'], function ($routes) {
             $routes->get('estado',        'Api\V1\GssSedesController::estado');
             $routes->get('zonas',         'Api\V1\GssSedesController::zonas');
